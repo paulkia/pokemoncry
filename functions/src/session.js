@@ -384,12 +384,17 @@ export const updateSession = onCall(async (request) => {
         throw new HttpsError("invalid-argument", "Valid answer is required.");
       }
 
-      const timeMs =
+      // Clamp to >= 0. calculateScoreIncrement grows without bound as timeMs
+      // drops (including below zero), so a fast/automated client could subtract
+      // the NETWORK_BUFFER into negative time to inflate its score past the
+      // intended "instant answer" ceiling. Clamping also keeps fastestTimeMs
+      // and answerTimes from recording impossible negative values.
+      const timeMs = Math.max(
+        0,
         Date.now() -
-        protectedSession.questionTimestamp.toMillis() -
-        NETWORK_BUFFER;
-
-      // TODO: shadow-ban negative times.
+          protectedSession.questionTimestamp.toMillis() -
+          NETWORK_BUFFER
+      );
 
       // Get current Mon
       const currentMon = session.monList[session.currentIndex];
