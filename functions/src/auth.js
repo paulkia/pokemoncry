@@ -49,6 +49,16 @@ export const claimUsername = onCall(async (request) => {
         db.collection("public-runs").where("uid", "==", uid)
       );
 
+      // Read the previous username's sentinel (if any) up front so we can
+      // verify ownership before deleting it below. In a Firestore transaction
+      // all reads must happen before any write.
+      let oldUsernameSentinelDoc = null;
+      if (oldUsername && oldUsername !== newUsername) {
+        oldUsernameSentinelDoc = await transaction.get(
+          db.collection("usernames").doc(oldUsername)
+        );
+      }
+
       if (
         usernameSentinelDoc.exists &&
         usernameSentinelDoc.data()?.uid !== uid
@@ -60,11 +70,16 @@ export const claimUsername = onCall(async (request) => {
       }
 
       // SENTINEL DOC: USERNAME CLAIM / usernames
-      if (oldUsername && oldUsername !== newUsername) {
-        const oldUsernameSentinelRef = db
-          .collection("usernames")
-          .doc(oldUsername);
-        transaction.delete(oldUsernameSentinelRef);
+      // Only release the previous sentinel if it genuinely belongs to this
+      // user. Without this ownership check, a client that plants an arbitrary
+      // `username` value on its own protected-users doc could delete/hijack
+      // another user's username registration.
+      if (
+        oldUsernameSentinelDoc &&
+        oldUsernameSentinelDoc.exists &&
+        oldUsernameSentinelDoc.data()?.uid === uid
+      ) {
+        transaction.delete(oldUsernameSentinelDoc.ref);
       }
       transaction.set(usernameSentinelDoc.ref, {
         uid,

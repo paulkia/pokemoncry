@@ -24,7 +24,11 @@ service cloud.firestore {
 
     match /protected-users/{uid} {
       allow read: if uid == request.auth.uid;
-      allow write: if uid == request.auth.uid;
+      // All writes go through the claimUsername callable (Admin SDK), which
+      // validates and enforces uniqueness. Deny direct client writes so a user
+      // cannot plant an arbitrary/forged `username` on their own doc (which was
+      // trusted by the server for leaderboard names and username hijacking).
+      allow write: if false;
     }
   }
 }
