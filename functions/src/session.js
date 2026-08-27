@@ -14,6 +14,17 @@ const ANONYMOUS_USERNAME = "Anonymous";
 // Generous buffer, averaged over several challenge attempts.
 const NETWORK_BUFFER = 350;
 
+// --- Anti-cheat: quarantine physically-impossible runs ---
+// timeMs is clamped to >= 0; a value of 0 means the answer arrived within
+// NETWORK_BUFFER ms of the question being revealed -- i.e. faster than a human
+// can hear, identify, and submit a cry. A run where most answers sit at this
+// floor AND accuracy is near-perfect is an automated client, not a player.
+// (This does not stop an audio-fingerprinting bot from computing answers, but
+// it keeps the resulting impossible-speed runs off the public leaderboard.)
+const CHEAT_MIN_ANSWERS = 10; // don't judge very short runs
+const CHEAT_INSTANT_RATIO = 0.5; // >= half answered impossibly fast
+const CHEAT_MIN_ACCURACY = 0.9; // ... while nearly always correct
+
 const SESSION_STATUS = {
   INITIALIZED: 0,
   ACTIVE: 1,
@@ -231,6 +242,30 @@ async function updateLeaderboard(
 
     const session = sessionDoc.data();
     const { generation, mode } = session;
+
+    // Anti-cheat: refuse to publish runs that are physically impossible for a
+    // human. See CHEAT_* thresholds above.
+    const answerTimes = Array.isArray(session.answerTimes)
+      ? session.answerTimes
+      : [];
+    const totalAnswers = answerTimes.length;
+    const instantAnswers = answerTimes.filter((t) => t <= 0).length;
+    const accuracy =
+      finalStats.totalCount > 0
+        ? finalStats.correctCount / finalStats.totalCount
+        : 0;
+    if (
+      totalAnswers >= CHEAT_MIN_ANSWERS &&
+      instantAnswers / totalAnswers >= CHEAT_INSTANT_RATIO &&
+      accuracy >= CHEAT_MIN_ACCURACY
+    ) {
+      logger.warn(
+        `Quarantined suspicious run for uid ${uid}: ` +
+          `${instantAnswers}/${totalAnswers} answers at the time floor, ` +
+          `accuracy ${accuracy.toFixed(2)}. Not published to leaderboard.`
+      );
+      return;
+    }
 
     // Get all existing runs for this user/gen/mode
     const existingRunsQuery = await db
